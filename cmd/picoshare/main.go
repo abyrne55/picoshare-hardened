@@ -32,7 +32,9 @@ func main() {
 
 	dbDir := filepath.Dir(*dbPath)
 
-	ensureDirExists(dbDir)
+	if err := ensureDirExists(dbDir); err != nil {
+		log.Fatalf("failed to create database directory: %v", err)
+	}
 
 	authenticator, err := sharedSecretFromEnv()
 	if err != nil {
@@ -124,12 +126,19 @@ func sharedSecretFromFile(path string) (shared_secret.SharedSecretAuthenticator,
 	return shared_secret.New(passphrase), nil
 }
 
-func ensureDirExists(dir string) {
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		if err := os.Mkdir(dir, os.ModePerm); err != nil {
-			panic(err)
-		}
+func ensureDirExists(dir string) error {
+	_, err := os.Stat(dir)
+	if err == nil {
+		return nil
 	}
+	if !os.IsNotExist(err) {
+		return fmt.Errorf("failed to check %s: %w", dir, err)
+	}
+	// Restrict the directory to its owner because it holds uploaded files.
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return fmt.Errorf("failed to create %s: %w", dir, err)
+	}
+	return nil
 }
 
 func setupSignalHandler() <-chan struct{} {
