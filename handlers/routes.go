@@ -8,6 +8,7 @@ func (s *Server) routes() {
 	// Register the health check on the root router so that the HTTPS upgrade and
 	// CSP middleware on the view subrouters never apply to it.
 	s.router.HandleFunc("/healthz", s.healthGet()).Methods(http.MethodGet)
+	s.router.Use(setSecurityHeaders)
 	s.router.Use(s.checkAuthentication)
 
 	authenticatedApis := s.router.PathPrefix("/api").Subrouter()
