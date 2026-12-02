@@ -67,6 +67,4 @@ func (s *Server) routes() {
 	views.HandleFunc("/-{id}/unlock", s.entryUnlockPost()).Methods(http.MethodPost)
 	views.PathPrefix("/-{id}").HandlerFunc(s.entryGet()).Methods(http.MethodGet)
 	views.PathPrefix("/-{id}/{filename}").HandlerFunc(s.entryGet()).Methods(http.MethodGet)
-
-	s.addDevRoutes()
 }
