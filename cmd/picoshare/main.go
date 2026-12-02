@@ -55,7 +55,11 @@ func main() {
 	// CrossOriginProtection rejects non-safe cross-origin requests to prevent CSRF.
 	protectedRouter := http.NewCrossOriginProtection().Handler(server.Router())
 	h := gorilla.LoggingHandler(os.Stdout, protectedRouter)
-	if os.Getenv("PS_BEHIND_PROXY") != "" {
+	behindProxy, err := picoshare.ParseBehindProxy(os.Getenv("PS_BEHIND_PROXY"))
+	if err != nil {
+		log.Fatalf("invalid PS_BEHIND_PROXY: %v", err)
+	}
+	if behindProxy {
 		h = gorilla.ProxyIPHeadersHandler(h)
 	}
 
