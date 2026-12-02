@@ -168,7 +168,14 @@ func entryUnlockPath(id picoshare.EntryID) string {
 
 func (s Server) serveEntryContent(w http.ResponseWriter, r *http.Request, entry picoshare.UploadMetadata) {
 	if entry.Filename != "" {
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`filename="%s"`, entry.Filename))
+		// FormatMediaType quotes or encodes the filename, so characters such as
+		// quotes and semicolons can't inject additional header parameters. It
+		// returns an empty string for values it can't represent, and we omit the
+		// header in that case.
+		disposition := mime.FormatMediaType("inline", map[string]string{"filename": entry.Filename.String()})
+		if disposition != "" {
+			w.Header().Set("Content-Disposition", disposition)
+		}
 	}
 
 	contentType := entry.ContentType

@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -79,7 +80,7 @@ func TestEntryGet(t *testing.T) {
 			description:                "retrieves text entry",
 			requestRoute:               "/-TTTTTTTTTT",
 			expectedStatus:             http.StatusOK,
-			expectedContentDisposition: `filename="test.txt"`,
+			expectedContentDisposition: `inline; filename=test.txt`,
 			expectedContentType:        "text/plain;charset=utf-8",
 			expectedCSP:                "sandbox",
 		},
@@ -87,7 +88,7 @@ func TestEntryGet(t *testing.T) {
 			description:                "retrieves audio entry",
 			requestRoute:               "/-AAAAAAAAAA",
 			expectedStatus:             http.StatusOK,
-			expectedContentDisposition: `filename="test.mp3"`,
+			expectedContentDisposition: `inline; filename=test.mp3`,
 			expectedContentType:        "audio/mpeg",
 			expectedCSP:                "sandbox allow-same-origin",
 		},
@@ -95,7 +96,7 @@ func TestEntryGet(t *testing.T) {
 			description:                "retrieves audio entry and infers content-type when it wasn't specified at upload time",
 			requestRoute:               "/-AAAAAAAA22",
 			expectedStatus:             http.StatusOK,
-			expectedContentDisposition: `filename="test0.mp3"`,
+			expectedContentDisposition: `inline; filename=test0.mp3`,
 			expectedContentType:        "audio/mpeg",
 			expectedCSP:                "sandbox allow-same-origin",
 		},
@@ -103,7 +104,7 @@ func TestEntryGet(t *testing.T) {
 			description:                "retrieves video entry",
 			requestRoute:               "/-VVVVVVVVVV",
 			expectedStatus:             http.StatusOK,
-			expectedContentDisposition: `filename="test.mp4"`,
+			expectedContentDisposition: `inline; filename=test.mp4`,
 			expectedContentType:        "video/mp4",
 			expectedCSP:                "sandbox allow-same-origin",
 		},
@@ -111,7 +112,7 @@ func TestEntryGet(t *testing.T) {
 			description:                "retrieves video entry and infers content-type when it wasn't specified at upload time",
 			requestRoute:               "/-VVVVVVVV22",
 			expectedStatus:             http.StatusOK,
-			expectedContentDisposition: `filename="test0.mp4"`,
+			expectedContentDisposition: `inline; filename=test0.mp4`,
 			expectedContentType:        "video/mp4",
 			expectedCSP:                "sandbox allow-same-origin",
 		},
@@ -119,7 +120,7 @@ func TestEntryGet(t *testing.T) {
 			description:                "retrieves video entry with content-type parameters",
 			requestRoute:               "/-VVVVVVVV33",
 			expectedStatus:             http.StatusOK,
-			expectedContentDisposition: `filename="test1.mp4"`,
+			expectedContentDisposition: `inline; filename=test1.mp4`,
 			expectedContentType:        `video/mp4; codecs="vp09"`,
 			expectedCSP:                "sandbox allow-same-origin",
 		},
@@ -127,7 +128,7 @@ func TestEntryGet(t *testing.T) {
 			description:                "retrieves HTML entry with a video filename",
 			requestRoute:               "/-HHHHHHHHHH",
 			expectedStatus:             http.StatusOK,
-			expectedContentDisposition: `filename="payload.mp4"`,
+			expectedContentDisposition: `inline; filename=payload.mp4`,
 			expectedContentType:        "text/html",
 			expectedCSP:                "sandbox",
 		},
@@ -135,7 +136,7 @@ func TestEntryGet(t *testing.T) {
 			description:                "retrieves SVG entry",
 			requestRoute:               "/-SSSSSSSSSS",
 			expectedStatus:             http.StatusOK,
-			expectedContentDisposition: `filename="payload.svg"`,
+			expectedContentDisposition: `inline; filename=payload.svg`,
 			expectedContentType:        "image/svg+xml",
 			expectedCSP:                "sandbox",
 		},
@@ -143,7 +144,7 @@ func TestEntryGet(t *testing.T) {
 			description:                "retrieves HTML entry with a malformed media type and keeps the strict sandbox",
 			requestRoute:               "/-MMMMMMMMMM",
 			expectedStatus:             http.StatusOK,
-			expectedContentDisposition: `filename="payload.html"`,
+			expectedContentDisposition: `inline; filename=payload.html`,
 			expectedContentType:        "video/mp4 text/html",
 			expectedCSP:                "sandbox",
 		},
@@ -543,4 +544,69 @@ func mustCreateDownloadPassphrase(t *testing.T, value string) picoshare.Download
 	}
 
 	return passphrase
+}
+
+func TestEntryGetContentDisposition(t *testing.T) {
+	for _, tt := range []struct {
+		explanation      string
+		entry            mockEntry
+		filenameExpected string
+	}{
+		{
+			explanation: "filenames with quotes and semicolons should round-trip without injecting parameters",
+			entry: mockEntry{
+				ID:          "QQQQQQQQQQ",
+				Filename:    picoshare.Filename(`evil";x=y.txt`),
+				ContentType: picoshare.ContentType("text/plain"),
+			},
+			filenameExpected: `evil";x=y.txt`,
+		},
+		{
+			explanation: "filenames with non-ASCII characters should round-trip",
+			entry: mockEntry{
+				ID:          "RRRRRRRRRR",
+				Filename:    picoshare.Filename("résumé.txt"),
+				ContentType: picoshare.ContentType("text/plain"),
+			},
+			filenameExpected: "résumé.txt",
+		},
+	} {
+		t.Run(tt.explanation, func(t *testing.T) {
+			dataStore := test_sqlite.New(t)
+			data := "dummy data"
+			if err := dataStore.InsertEntry(strings.NewReader(data), picoshare.UploadMetadata{
+				ID:          picoshare.MustCreateEntryID(tt.entry.ID),
+				Filename:    tt.entry.Filename,
+				ContentType: tt.entry.ContentType,
+				Uploaded:    mustParseTime("2023-01-01T00:00:00Z"),
+				Expires:     picoshare.NeverExpire,
+				Size:        mustParseFileSize(len(data)),
+			}); err != nil {
+				t.Fatalf("failed to insert entry: %v", err)
+			}
+			s := handlers.New(mockAuthenticator{}, &dataStore, nilSpaceCheckFunc, nilGarbageCollector, time.Now)
+
+			req := httptest.NewRequest(http.MethodGet, "/-"+tt.entry.ID, nil)
+			rec := httptest.NewRecorder()
+
+			s.Router().ServeHTTP(rec, req)
+
+			if got, want := rec.Code, http.StatusOK; got != want {
+				t.Fatalf("status=%d, want=%d", got, want)
+			}
+			disposition, params, err := mime.ParseMediaType(rec.Header().Get("Content-Disposition"))
+			if err != nil {
+				t.Fatalf("Content-Disposition=%q is not a valid media type: %v", rec.Header().Get("Content-Disposition"), err)
+			}
+			if got, want := disposition, "inline"; got != want {
+				t.Errorf("disposition=%q, want=%q", got, want)
+			}
+			if got, want := len(params), 1; got != want {
+				t.Errorf("parameter count=%d, want=%d", got, want)
+			}
+			if got, want := params["filename"], tt.filenameExpected; got != want {
+				t.Errorf("filename=%q, want=%q", got, want)
+			}
+		})
+	}
 }
