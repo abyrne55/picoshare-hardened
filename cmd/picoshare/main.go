@@ -69,7 +69,14 @@ func main() {
 	}
 
 	stop := setupSignalHandler()
-	httpSrv := http.Server{Addr: fmt.Sprintf(":%s", port), Handler: h}
+	// Don't set ReadTimeout or WriteTimeout, because they cap the total time of
+	// a request, and uploads and downloads can take arbitrarily long.
+	httpSrv := http.Server{
+		Addr:              fmt.Sprintf(":%s", port),
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 	go func() {
 		log.Printf("listening on http://%s:%s", hostname, port)
 		log.Printf("http server exit: %s", httpSrv.ListenAndServe())
