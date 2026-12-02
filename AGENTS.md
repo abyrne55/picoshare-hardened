@@ -26,8 +26,8 @@ CONTAINER_IMAGE=localhost/picoshare scripts/container-check.sh
 ## Container constraints
 
 - The runtime is the `static` image: no shell, no libc, UID 65532. Nothing may shell out.
-- The root filesystem may be read-only, so write only under `/data`.
-- `healthcheck/` is a dependency-free Rust crate built only by the `Containerfile`.
+- The root filesystem may be read-only, so write only under `/data`. Testing found that uploads, deletes and garbage collection need no `/tmp`.
+- `healthcheck/` is a dependency-free Rust crate built only by the `Containerfile`. It is statically linked (glibc `crt-static`), built in `rust:*-builder` because only that variant has `dnf` for `glibc-static`.
 - `/healthz` must stay unauthenticated and unredirected.
 - Versions in `Containerfile*` are ARGs bumped by Renovate.
 

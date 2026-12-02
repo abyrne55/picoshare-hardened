@@ -126,7 +126,7 @@ The server:
 - Can write only under `/data`. A bind mount must belong to user 65532 (`podman unshare chown 65532 <dir>`).
 - Stores its database at `/data/store.db` by default.
 
-The image works with a read-only root filesystem.
+The image works with a read-only root filesystem and needs no `/tmp` mount, because the server writes only under `/data`. The read-only Podman secret mount (mode 0444) is readable by user 65532, so no `uid` or `mode` options are needed.
 
 `scripts/container-check.sh` boots the image and checks that it serves requests, stops on SIGTERM with exit code 0, and restarts on the same volume with a read-only root:
 
