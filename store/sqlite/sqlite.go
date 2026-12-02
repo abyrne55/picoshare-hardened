@@ -18,10 +18,9 @@ const (
 
 type (
 	Params struct {
-		Path                  string
-		OptimizeForLitestream bool
-		Now                   func() time.Time
-		PicoShareChunkSize    uint64
+		Path               string
+		Now                func() time.Time
+		PicoShareChunkSize uint64
 	}
 
 	Store struct {
@@ -48,17 +47,6 @@ func New(params Params) Store {
 		PRAGMA foreign_keys = 1;
 		`); err != nil {
 		log.Fatalf("failed to set pragmas: %v", err)
-	}
-
-	if params.OptimizeForLitestream {
-		if _, err := db.Exec(`
-			-- Apply Litestream recommendations: https://litestream.io/tips/
-			PRAGMA busy_timeout = 5000;
-			PRAGMA synchronous = NORMAL;
-			PRAGMA wal_autocheckpoint = 0;
-				`); err != nil {
-			log.Fatalf("failed to set Litestream compatibility pragmas: %v", err)
-		}
 	}
 
 	applyMigrations(db)

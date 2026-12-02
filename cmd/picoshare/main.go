@@ -40,9 +40,8 @@ func main() {
 	}
 
 	store := sqlite.New(sqlite.Params{
-		Path:                  *dbPath,
-		OptimizeForLitestream: isLitestreamEnabled(),
-		Now:                   time.Now,
+		Path: *dbPath,
+		Now:  time.Now,
 	})
 
 	spaceChecker := space.NewChecker(*dbPath, &store)
@@ -120,10 +119,6 @@ func ensureDirExists(dir string) {
 			panic(err)
 		}
 	}
-}
-
-func isLitestreamEnabled() bool {
-	return os.Getenv("LITESTREAM_BUCKET") != ""
 }
 
 func setupSignalHandler() <-chan struct{} {
