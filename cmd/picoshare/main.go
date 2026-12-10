@@ -32,7 +32,9 @@ func main() {
 
 	dbDir := filepath.Dir(*dbPath)
 
-	ensureDirExists(dbDir)
+	if err := ensureDirExists(dbDir); err != nil {
+		log.Fatalf("failed to create database directory: %v", err)
+	}
 
 	authenticator, err := sharedSecretFromEnv()
 	if err != nil {
@@ -40,9 +42,8 @@ func main() {
 	}
 
 	store := sqlite.New(sqlite.Params{
-		Path:                  *dbPath,
-		OptimizeForLitestream: isLitestreamEnabled(),
-		Now:                   time.Now,
+		Path: *dbPath,
+		Now:  time.Now,
 	})
 
 	spaceChecker := space.NewChecker(*dbPath, &store)
@@ -56,7 +57,11 @@ func main() {
 	// CrossOriginProtection rejects non-safe cross-origin requests to prevent CSRF.
 	protectedRouter := http.NewCrossOriginProtection().Handler(server.Router())
 	h := gorilla.LoggingHandler(os.Stdout, protectedRouter)
-	if os.Getenv("PS_BEHIND_PROXY") != "" {
+	behindProxy, err := picoshare.ParseBehindProxy(os.Getenv("PS_BEHIND_PROXY"))
+	if err != nil {
+		log.Fatalf("invalid PS_BEHIND_PROXY: %v", err)
+	}
+	if behindProxy {
 		h = gorilla.ProxyIPHeadersHandler(h)
 	}
 
@@ -70,7 +75,14 @@ func main() {
 	}
 
 	stop := setupSignalHandler()
-	httpSrv := http.Server{Addr: fmt.Sprintf(":%s", port), Handler: h}
+	// Don't set ReadTimeout or WriteTimeout, because they cap the total time of
+	// a request, and uploads and downloads can take arbitrarily long.
+	httpSrv := http.Server{
+		Addr:              fmt.Sprintf(":%s", port),
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 	go func() {
 		log.Printf("listening on http://%s:%s", hostname, port)
 		log.Printf("http server exit: %s", httpSrv.ListenAndServe())
@@ -114,16 +126,19 @@ func sharedSecretFromFile(path string) (shared_secret.SharedSecretAuthenticator,
 	return shared_secret.New(passphrase), nil
 }
 
-func ensureDirExists(dir string) {
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		if err := os.Mkdir(dir, os.ModePerm); err != nil {
-			panic(err)
-		}
+func ensureDirExists(dir string) error {
+	_, err := os.Stat(dir)
+	if err == nil {
+		return nil
 	}
-}
-
-func isLitestreamEnabled() bool {
-	return os.Getenv("LITESTREAM_BUCKET") != ""
+	if !os.IsNotExist(err) {
+		return fmt.Errorf("failed to check %s: %w", dir, err)
+	}
+	// Restrict the directory to its owner because it holds uploaded files.
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return fmt.Errorf("failed to create %s: %w", dir, err)
+	}
+	return nil
 }
 
 func setupSignalHandler() <-chan struct{} {

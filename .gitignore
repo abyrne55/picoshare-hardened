@@ -1,5 +1,3 @@
-.direnv
-
 # Compiled binaries
 bin/
 dist/
@@ -8,25 +6,16 @@ dist/
 data/
 
 # Environment variables, which may contain secrets
-.env.*
-# .env.example is an exception as it only contains dummy secrets.
-!.env.example
+.env*
 
 # Unit test code coverage output
 .coverage.*
 
-node_modules/
-
 # System files
 .DS_Store
 
-# Playwright output
-/playwright-report/
-/playwright/.cache/
-/e2e-results/
-
-/.direnv
-result*
+# Rust build output for the health check probe
+healthcheck/target/
 
 # Scratch directories for sharing data with AI agents.
 /reference

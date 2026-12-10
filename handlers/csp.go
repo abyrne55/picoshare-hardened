@@ -26,6 +26,22 @@ func enforceContentSecurityPolicy(next http.Handler) http.Handler {
 		}
 		directives := []cspDirective{
 			{
+				// Forbid other sites from embedding any page in a frame.
+				name:   "frame-ancestors",
+				values: []string{"'none'"},
+			},
+			{
+				// No page needs a <base> tag, so an injected one can't redirect
+				// relative URLs.
+				name:   "base-uri",
+				values: []string{"'none'"},
+			},
+			{
+				// Forms post only back to PicoShare.
+				name:   "form-action",
+				values: []string{"'self'"},
+			},
+			{
 				name: "default-src",
 				values: []string{
 					"'self'",

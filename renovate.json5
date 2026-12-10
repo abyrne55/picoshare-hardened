@@ -1,0 +1,37 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
+  enabledManagers: ['gomod', 'github-actions', 'dockerfile', 'cargo', 'custom.regex'],
+  rangeStrategy: 'bump',
+  platformAutomerge: true,
+  automergeStrategy: 'squash',
+  customManagers: [
+    {
+      // The Containerfiles pin their toolchains through image tags today. This
+      // manager applies to version ARGs that a later change may add.
+      customType: 'regex',
+      managerFilePatterns: ['/^Containerfile(\\.dev)?$/'],
+      matchStrings: [
+        '# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( extractVersion=(?<extractVersion>\\S+))?\\nARG \\w+_VERSION=(?<currentValue>\\S+)',
+      ],
+      extractVersionTemplate: '{{{extractVersion}}}',
+    },
+  ],
+  packageRules: [
+    {
+      description: 'Wait 3 days after release before proposing Go module updates',
+      matchManagers: ['gomod'],
+      minimumReleaseAge: '3 days',
+    },
+    {
+      description: 'Pin Containerfile base image digests',
+      matchManagers: ['dockerfile'],
+      pinDigests: true,
+    },
+    {
+      description: 'Automerge non-major updates; majors stay manual',
+      matchUpdateTypes: ['minor', 'patch', 'digest'],
+      automerge: true,
+    },
+  ],
+}

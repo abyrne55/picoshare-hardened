@@ -342,8 +342,11 @@ func clientAcceptsJson(r *http.Request) bool {
 
 func baseURLFromRequest(r *http.Request) string {
 	var scheme string
+	// main already exited if PS_BEHIND_PROXY is invalid, so treating a parse
+	// error as "not behind a proxy" only affects callers that skip main.
+	behindProxy, _ := picoshare.ParseBehindProxy(os.Getenv("PS_BEHIND_PROXY"))
 	// If we're running behind a proxy, assume that it's a TLS proxy.
-	if r.TLS != nil || os.Getenv("PS_BEHIND_PROXY") != "" {
+	if r.TLS != nil || behindProxy {
 		scheme = "https"
 	} else {
 		scheme = "http"

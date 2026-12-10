@@ -1,0 +1,128 @@
+name: PR checks
+
+# Check formatting, vet and tests inside the dev image, and build and check the
+# prod image without pushing it. Each job runs only when files it depends on have
+# changed (a skipped job counts as passing for required checks). A manual
+# run always runs everything.
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CONTAINER_ENGINE: docker
+
+jobs:
+  changes:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.code }}
+      image: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check for relevant changes
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            code:
+              - '**/*.go'
+              - 'go.mod'
+              - 'go.sum'
+              - 'handlers/static/**'
+              - 'handlers/templates/**'
+              - 'Containerfile.dev'
+              - 'dev'
+              - '.github/workflows/pr.yml'
+            image:
+              - '**/*.go'
+              - 'go.mod'
+              - 'go.sum'
+              - 'handlers/static/**'
+              - 'handlers/templates/**'
+              - 'Containerfile'
+              - 'healthcheck/**'
+              - '.dockerignore'
+              - 'scripts/container-check.sh'
+              - '.github/workflows/pr.yml'
+
+  check:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the dev image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Containerfile.dev
+          load: true
+          tags: picoshare-dev
+          cache-from: type=gha,scope=dev
+          cache-to: type=gha,mode=max,scope=dev,ignore-error=true
+      - name: Cache Go downloads and builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/go-cache
+          key: go-${{ hashFiles('go.sum') }}
+          restore-keys: go-
+      - name: Format
+        run: |
+          out="$(DEV_GO_CACHE="$RUNNER_TEMP/go-cache" ./dev gofmt -s -l .)"
+          if [ -n "$out" ]; then
+            echo "These files need gofmt -s:" >&2
+            echo "$out" >&2
+            exit 1
+          fi
+      - name: Vet
+        run: DEV_GO_CACHE="$RUNNER_TEMP/go-cache" ./dev go vet ./...
+      - name: Test
+        run: DEV_GO_CACHE="$RUNNER_TEMP/go-cache" ./dev go test ./...
+
+  image:
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the prod image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Containerfile
+          load: true
+          tags: picoshare-check
+          cache-from: type=gha,scope=prod-amd64
+          cache-to: type=gha,mode=max,scope=prod-amd64,ignore-error=true
+      - name: Verify the image boots and serves
+        env:
+          CONTAINER_IMAGE: picoshare-check
+        run: scripts/container-check.sh

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Run one command in the dev image with this repo mounted.
+# Build the image first: podman build -t picoshare-dev -f Containerfile.dev .
+# Example: ./dev go test ./...
+# CONTAINER_ENGINE: podman (default) or docker. DEV_GO_CACHE: host directory to
+# mount as the Go cache instead of the picoshare-go-cache named volume (CI).
+set -euo pipefail
+cd "$(dirname "$0")"
+engine="${CONTAINER_ENGINE:-podman}"
+args=(run --rm -e HOME=/tmp)
+[ -t 0 ] && args+=(-it)
+if [ "$engine" = podman ]; then
+  args+=(--userns=keep-id:uid=1000,gid=1000)
+else
+  args+=(--user "$(id -u):$(id -g)")
+fi
+if [ -n "${DEV_GO_CACHE:-}" ]; then
+  mkdir -p "$DEV_GO_CACHE"
+  args+=(-v "$DEV_GO_CACHE:/go-cache")
+else
+  args+=(-v picoshare-go-cache:/go-cache)
+fi
+exec "$engine" "${args[@]}" -v "$PWD:/work" -w /work picoshare-dev "${@:-bash}"

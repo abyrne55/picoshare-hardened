@@ -1,0 +1,13 @@
+# Dev image: gofmt, vet and tests. Build with: podman build -t picoshare-dev -f Containerfile.dev .
+FROM quay.io/hummingbird/go:1.27
+USER 0
+# The Go image already ships git and gofmt. Mounted repos belong to another
+# user, so VCS stamping is off. ./dev sets HOME because the user has no entry
+# in /etc/passwd.
+RUN mkdir -p /go-cache && chmod 0777 /go-cache
+ENV GOCACHE=/go-cache/build GOMODCACHE=/go-cache/mod CGO_ENABLED=0 \
+    GOFLAGS=-buildvcs=false
+VOLUME /go-cache
+ENTRYPOINT []
+USER 1000
+WORKDIR /work
